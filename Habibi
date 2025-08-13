@@ -1,0 +1,309 @@
+<!DOCTYPE html><html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>لعبة الهروب — موبايل</title>
+  <style>
+    :root {
+      --bg: #0f1223;
+      --panel: #15193a;
+      --text: #eef2ff;
+      --accent: #7c9cff;
+      --good: #16a34a;
+      --bad: #ef4444;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+      --radius: 20px;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: radial-gradient(1200px 800px at 70% 0%, #171a39, var(--bg));
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Noto Kufi Arabic, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      touch-action: none; /* prevent page scroll while playing */
+    }
+    .wrap {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 12px;
+      height: 100%;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    h1 { font-size: 18px; margin: 0; opacity: .9; }
+    .card {
+      background: linear-gradient(180deg, var(--panel), #0f1331);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    #ui { padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    #score { font-weight: 700; letter-spacing: .5px; }
+    #btnStart {
+      appearance: none; border: 0; cursor: pointer; color: var(--text);
+      background: linear-gradient(135deg, var(--accent), #4f46e5);
+      padding: 10px 14px; font-weight: 700; border-radius: 12px; box-shadow: var(--shadow);
+    }.canvas-wrap { position: relative; aspect-ratio: 9/16; max-height: calc(100vh - 190px); }
+canvas { width: 100%; height: 100%; display: block; background: linear-gradient(180deg,#0c1028 0%, #0b0f24 100%); border-radius: 16px; }
+
+.hint { text-align: center; opacity: .7; font-size: 12px; padding: 8px; }
+
+.overlay {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: radial-gradient(600px 400px at center, rgba(20,24,58,.85), rgba(9,12,32,.85));
+  color: var(--text); text-align: center; padding: 20px;
+}
+.overlay.hidden { display: none; }
+.overlay .panel { max-width: 90%; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 16px; backdrop-filter: blur(6px); }
+.overlay h2 { margin: 0 0 6px; }
+.overlay p { margin: 0 0 12px; opacity: .9; }
+.overlay .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.btn {
+  appearance: none; border: 0; cursor: pointer; color: var(--text);
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  padding: 10px 14px; font-weight: 700; border-radius: 12px; box-shadow: var(--shadow);
+}
+
+/* On-screen controls for folks who prefer tapping */
+.controls { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: stretch; gap: 6px; padding: 8px; pointer-events: none; }
+.pad { flex: 1; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); pointer-events: auto; touch-action: none; }
+.pad:active { background: rgba(255,255,255,.07); }
+
+footer { opacity: .7; font-size: 12px; text-align: center; }
+
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🎮 لعبة الهروب</h1>
+      <button id="btnStart">ابدأ / إعادة</button>
+    </header><div class="card">
+  <div id="ui">
+    <div id="score">النتيجة: 0</div>
+    <div id="best">أفضل: 0</div>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="game" width="360" height="640" aria-label="game"></canvas>
+    <div id="overlay" class="overlay">
+      <div class="panel">
+        <h2>جاهز؟</h2>
+        <p>اسحب بإصبعك يمين/شمال لتحريك اللاعب. تجنب العقبات لأطول وقت ممكن.</p>
+        <div class="row">
+          <button class="btn" id="play">يلا نبدأ</button>
+        </div>
+      </div>
+    </div>
+    <div class="controls" aria-hidden="true">
+      <div class="pad" id="left"></div>
+      <div class="pad" id="right"></div>
+    </div>
+  </div>
+  <div class="hint">تقدر تلعب بالسحب أو بالضغط على يسار/يمين الشاشة</div>
+</div>
+
+<footer>نسخة متوافقة مع الهاتف — ملف واحد فقط.</footer>
+
+  </div>  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
+    const playBtn = document.getElementById('play');
+    const startBtn = document.getElementById('btnStart');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const padLeft = document.getElementById('left');
+    const padRight = document.getElementById('right');
+
+    // Responsive scaling for sharp canvas on mobile
+    function fitCanvas() {
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    new ResizeObserver(fitCanvas).observe(canvas);
+    fitCanvas();
+
+    // Game state
+    let running = false;
+    let time = 0;
+    let last = 0;
+    let score = 0;
+    let best = Number(localStorage.getItem('bestScore_v1') || 0);
+    bestEl.textContent = `أفضل: ${best}`;
+
+    const world = { w: 360, h: 640 };
+    const player = { x: 180, y: 560, r: 14, speed: 260 };
+    const obstacles = [];
+
+    function reset() {
+      score = 0; time = 0; last = 0; obstacles.length = 0;
+      player.x = world.w/2; player.y = world.h - 80;
+    }
+
+    function spawnObstacle() {
+      const size = 20 + Math.random()*30;
+      const x = 20 + Math.random() * (world.w - 40 - size);
+      const speed = 80 + Math.random()*160 + score*0.2;
+      obstacles.push({ x, y: -size, w: size, h: size, speed });
+    }
+
+    let spawnTimer = 0;
+
+    function update(dt) {
+      time += dt; spawnTimer += dt; score += dt * 10; // score ticks
+      if (spawnTimer > Math.max(0.25, 0.9 - score*0.002)) { // faster spawns over time
+        spawnObstacle();
+        spawnTimer = 0;
+      }
+      for (const o of obstacles) o.y += o.speed * dt;
+      // remove off-screen
+      for (let i = obstacles.length - 1; i >= 0; i--) if (obstacles[i].y > world.h + 60) obstacles.splice(i, 1);
+
+      // bounds
+      player.x = Math.max(player.r + 8, Math.min(world.w - player.r - 8, player.x));
+
+      // collisions
+      for (const o of obstacles) {
+        if (circleRectCollide(player.x, player.y, player.r, o.x, o.y, o.w, o.h)) {
+          gameOver();
+          break;
+        }
+      }
+    }
+
+    function circleRectCollide(cx, cy, r, rx, ry, rw, rh) {
+      const closestX = Math.max(rx, Math.min(cx, rx + rw));
+      const closestY = Math.max(ry, Math.min(cy, ry + rh));
+      const dx = cx - closestX; const dy = cy - closestY;
+      return dx*dx + dy*dy <= r*r;
+    }
+
+    function drawBackground() {
+      // starry background
+      const g = ctx.createLinearGradient(0,0,0,world.h);
+      g.addColorStop(0,'#0b0f24'); g.addColorStop(1,'#0a0d1f');
+      ctx.fillStyle = g; ctx.fillRect(0,0,world.w,world.h);
+
+      // lanes
+      ctx.globalAlpha = .08; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6;
+      const lanes = 4; const gap = world.w/(lanes+1);
+      for (let i=1;i<=lanes;i++){ ctx.beginPath(); ctx.moveTo(gap*i,0); ctx.lineTo(gap*i,world.h); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    }
+
+    function render() {
+      drawBackground();
+      // player
+      ctx.shadowBlur = 18; ctx.shadowColor = 'rgba(124,156,255,.8)';
+      ctx.fillStyle = '#7c9cff';
+      ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // obstacles
+      for (const o of obstacles) {
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+      }
+
+      // score
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.font = '16px system-ui, Segoe UI, Roboto';
+      ctx.textAlign = 'left'; ctx.fillText('النتيجة: ' + Math.floor(score), 12, 24);
+      ctx.textAlign = 'right'; ctx.fillText('أفضل: ' + Math.floor(best), world.w-12, 24);
+    }
+
+    function loop(ts) {
+      if (!running) return;
+      const dt = Math.min(0.033, (ts - last) / 1000 || 0);
+      last = ts;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function start() {
+      reset();
+      running = true; last = performance.now();
+      overlay.classList.add('hidden');
+      requestAnimationFrame(loop);
+      updateHUD();
+    }
+
+    function gameOver() {
+      running = false;
+      best = Math.max(best, Math.floor(score));
+      localStorage.setItem('bestScore_v1', best);
+      bestEl.textContent = `أفضل: ${best}`;
+      showOverlay();
+    }
+
+    function showOverlay() {
+      overlay.classList.remove('hidden');
+      overlay.querySelector('h2').textContent = 'انتهت!';
+      overlay.querySelector('p').textContent = `نتيجتك: ${Math.floor(score)} — جرب تاني!`;
+      overlay.querySelector('.btn').textContent = 'إعادة المحاولة';
+    }
+
+    function updateHUD(){
+      scoreEl.textContent = 'النتيجة: ' + Math.floor(score);
+      bestEl.textContent = 'أفضل: ' + best;
+    }
+
+    // Controls: touch drag, and pads
+    let dragging = false;
+    function pointerPos(e){
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+      return { x: x };
+    }
+
+    canvas.addEventListener('pointerdown', (e)=>{ dragging = true; player.x = pointerPos(e).x; });
+    canvas.addEventListener('pointermove', (e)=>{ if (dragging) player.x = pointerPos(e).x; });
+    window.addEventListener('pointerup', ()=> dragging = false);
+
+    function padHold(dir, on){
+      if (!on) return; // only move while held
+      const step = 8; // pixels per frame-ish
+      let active = true;
+      const tick = ()=>{
+        if (!active || !running) return;
+        player.x += dir * step;
+        requestAnimationFrame(tick);
+      };
+      tick();
+      return ()=>{ active = false; };
+    }
+    let stopLeft, stopRight;
+    padLeft.addEventListener('pointerdown', ()=>{ stopLeft = padHold(-1, true); });
+    padLeft.addEventListener('pointerup', ()=>{ if (stopLeft) stopLeft(); });
+    padLeft.addEventListener('pointerleave', ()=>{ if (stopLeft) stopLeft(); });
+    padRight.addEventListener('pointerdown', ()=>{ stopRight = padHold(1, true); });
+    padRight.addEventListener('pointerup', ()=>{ if (stopRight) stopRight(); });
+    padRight.addEventListener('pointerleave', ()=>{ if (stopRight) stopRight(); });
+
+    // Buttons
+    playBtn.addEventListener('click', start);
+    startBtn.addEventListener('click', ()=>{
+      if (!running) start();
+      else { // restart mid-run
+        running = false; start();
+      }
+    });
+
+    // Keyboard for desktop testing
+    window.addEventListener('keydown', (e)=>{
+      if (e.key === 'ArrowLeft') player.x -= 14;
+      if (e.key === 'ArrowRight') player.x += 14;
+      if (e.key.toLowerCase() === 'r') { running = false; start(); }
+    });
+  </script></body>
+</html>
